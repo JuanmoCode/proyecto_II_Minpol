@@ -271,7 +271,7 @@ export default function App() {
                 <div className="input-layout">
                   <div className="input-controls">
                     <section className="card section-block" aria-labelledby="entrada-title">
-                      <h2 id="entrada-title" className="section-title">1. Datos de entrada</h2>
+                      <h2 id="entrada-title" className="section-title">Datos de entrada</h2>
 
                       {serverState === 'loading' && (
                         <div className="notice info" role="status" aria-live="polite">
@@ -335,10 +335,7 @@ export default function App() {
                     </section>
 
                     <section id="ejecucion" className="card section-block" aria-labelledby="ejecucion-title">
-                      <h2 id="ejecucion-title" className="section-title">2. Ejecutar</h2>
-                      <p className="muted" style={{ marginTop: 0 }}>
-                        Se generará <code className="inline-code">DatosProyecto.dzn</code>, se ejecutará <code className="inline-code">Proyecto.mzn</code> y se mostrarán los resultados.
-                      </p>
+                      <h2 id="ejecucion-title" className="section-title">Ejecutar</h2>
                       <div className="fields-grid fields-grid-2">
                         <label className="field">
                           <span className="field-label">Solver</span>
@@ -363,7 +360,7 @@ export default function App() {
 
                       <div className="solve-bar">
                         <button type="button" className="btn-primary" onClick={() => void onSolve()} disabled={!canSolve}>
-                          {solveState === 'running' ? 'Ejecutando Proyecto.mzn...' : 'Generar DatosProyecto.dzn y ejecutar'}
+                          {solveState === 'running' ? 'Ejecutando Proyecto.mzn...' : 'Ejecutar modelo'}
                         </button>
                         {canViewResults && (
                           <button type="button" className="btn-secondary" onClick={() => setScreen('results')}>
@@ -381,8 +378,8 @@ export default function App() {
                   </div>
 
                   <div className="input-tables card section-block">
-                    <h3 className="subsection-title" style={{ marginTop: 0 }}>Distribución por opinión (p, v, ce)</h3>
-                    <p className="help-text">La tabla se puede desplazar horizontalmente en pantallas pequeñas.</p>
+                    <h3 className="subsection-title" style={{ marginTop: 0 }}>Por opinión</h3>
+                    <p className="help-text">Personas (p), valor (v) y costo extra (ce)</p>
                     <div className="table-wrap" tabIndex={0} role="region" aria-label="Tabla de distribución por opinión" aria-describedby="dist-scroll-hint">
                       <span id="dist-scroll-hint" className="sr-only">Use desplazamiento horizontal para ver todas las columnas.</span>
                       <table className="data-table">
@@ -474,11 +471,9 @@ export default function App() {
                     <button type="button" className="btn-secondary btn-back" onClick={() => setScreen('input')}>
                       ← Volver a la entrada
                     </button>
-                    <h2 className="section-title results-title">Resultados</h2>
+                    <h2 className="section-title results-title">Solución</h2>
                     {result && (
-                      <span className={`badge ${result.optimo ? 'badge-ok' : 'badge-warn'}`}>
-                        {result.optimo ? 'Óptimo' : 'Mejor solución encontrada'}
-                      </span>
+                      <span className="result-status">{result.optimo ? 'Óptimo reportado por el solver' : 'Mejor solución encontrada por el solver'}</span>
                     )}
                   </div>
                 </div>
@@ -553,19 +548,21 @@ export default function App() {
                               </div>
                             </div>
 
-                            <h3 className="subsection-title">Estado y verificación</h3>
-                            <p className="muted" style={{ marginTop: 0 }}>
-                              {result.optimo ? 'El solver reportó óptimo.' : 'El solver no probó óptimo dentro del límite; esta es la mejor solución encontrada.'}
-                            </p>
-                            <ul className="checks" aria-label="Verificación independiente de restricciones">
-                              {result.chequeos.map((c) => (
-                                <li key={c.nombre} className={`check ${c.ok ? 'ok' : 'bad'}`}>
-                                  <span className="check-icon" aria-hidden="true">{c.ok ? '✓' : '✕'}</span>
-                                  <span>{c.nombre}</span>
-                                  <span className="sr-only">: {c.ok ? 'cumple' : 'no cumple'}</span>
-                                </li>
-                              ))}
-                            </ul>
+                            <section className="card verification-card">
+                              <h3 className="subsection-title" style={{ marginTop: 0 }}>Estado y verificación</h3>
+                              <p className="muted" style={{ marginTop: 0, marginBottom: 8 }}>
+                                {result.optimo ? 'El solver reportó óptimo.' : 'El solver no probó óptimo dentro del límite; esta es la mejor solución encontrada.'}
+                              </p>
+                              <ul className="checks" aria-label="Verificación independiente de restricciones">
+                                {result.chequeos.map((c) => (
+                                  <li key={c.nombre} className={`check ${c.ok ? 'ok' : 'bad'}`}>
+                                    <span className="check-icon" aria-hidden="true">{c.ok ? '✓' : '✕'}</span>
+                                    <span>{c.nombre}</span>
+                                    <span className="sr-only">: {c.ok ? 'cumple' : 'no cumple'}</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            </section>
                           </div>
                         </div>
                       )}
@@ -775,7 +772,8 @@ function DistributionChart(props: { p: number[]; q: number[]; v: number[] }) {
   const gap = Math.min(6, group * 0.06)
 
   return (
-    <div>
+    <div className="chart-panel card">
+      <h3 className="subsection-title" style={{ marginTop: 0 }}>Distribución por opinión</h3>
       <div className="chart-legend" aria-label="Leyenda">
         <span className="legend-item"><span className="swatch swatch-ini" aria-hidden="true" />Inicial</span>
         <span className="legend-item"><span className="swatch swatch-final" aria-hidden="true" />Final</span>
