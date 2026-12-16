@@ -432,7 +432,6 @@ export default function App() {
                   <select value={solver} onChange={(e) => setSolver(e.target.value as SolverId)}>
                     <option value="highs">HiGHS</option>
                     <option value="coin-bc">COIN-BC</option>
-                    <option value="cp-sat">CP-SAT</option>
                     <option value="gecode">Gecode</option>
                   </select>
                 </label>

@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-SOLVERS = ("highs", "coin-bc", "cp-sat", "gecode")
+SOLVERS = ("highs", "coin-bc", "gecode")
 TOL = 1e-6
 
 

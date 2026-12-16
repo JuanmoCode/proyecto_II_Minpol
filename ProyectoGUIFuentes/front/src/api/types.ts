@@ -24,7 +24,7 @@ export interface SolveRequest {
   limite: number
 }
 
-export type SolverId = 'highs' | 'coin-bc' | 'cp-sat' | 'gecode'
+export type SolverId = 'highs' | 'coin-bc' | 'gecode'
 
 export interface CheckItem {
   nombre: string

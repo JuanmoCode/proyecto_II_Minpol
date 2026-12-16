@@ -4,12 +4,19 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1
 
-# Runtime deps for MiniZinc bundle
+# Runtime deps for MiniZinc bundle (includes libs needed by fzn-gecode)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
     libgomp1 \
     libstdc++6 \
+    libgl1 \
+    libegl1 \
+    libglib2.0-0 \
+    libfontconfig1 \
+    libfreetype6 \
+    libx11-6 \
+    libgpg-error0 \
     && rm -rf /var/lib/apt/lists/*
 
 # Install MiniZinc bundle (fixed version). Includes HiGHS and COIN-BC.
@@ -19,6 +26,9 @@ RUN curl -L "https://github.com/MiniZinc/MiniZincIDE/releases/download/${MINIZIN
     && tar -xzf /tmp/minizinc.tgz -C /opt \
     && mv /opt/MiniZincIDE-${MINIZINC_VERSION}-bundle-linux-x86_64 /opt/minizinc \
     && rm /tmp/minizinc.tgz \
+    && mv /opt/minizinc/bin/minizinc /opt/minizinc/bin/minizinc.real \
+    && printf '#!/bin/sh\nexport LD_LIBRARY_PATH=/opt/minizinc/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\nexec /opt/minizinc/bin/minizinc.real "$@"\n' > /opt/minizinc/bin/minizinc \
+    && chmod +x /opt/minizinc/bin/minizinc \
     && ln -s /opt/minizinc/bin/minizinc /usr/local/bin/minizinc
 
 ENV PATH="/opt/minizinc/bin:${PATH}" \
