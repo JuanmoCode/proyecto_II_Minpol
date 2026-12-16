@@ -1,0 +1,34 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+
+# Node
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Env / local
+.env
+.env.local
+.env.*.local
+ProyectoGUIFuentes/back/.env
+ProyectoGUIFuentes/front/.env
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Generated outputs
+resultados_pruebas.csv
+_prueba.dzn
+DatosProyecto.dzn
+
+# Playwright
+playwright-report/
+test-results/
