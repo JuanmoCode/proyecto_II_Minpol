@@ -22,13 +22,14 @@ const DEFAULT_DATA: ProblemData = {
 type LoadState = 'idle' | 'loading' | 'ready' | 'error'
 type SolveState = 'idle' | 'running' | 'done' | 'error'
 
-const RESULT_SECTIONS = [
+const RESULT_TABS = [
   { id: 'resumen', label: 'Resumen' },
   { id: 'distribucion', label: 'Distribución' },
   { id: 'movimientos', label: 'Movimientos' },
   { id: 'detalle', label: 'Detalle' },
 ] as const
-type ResultSectionId = (typeof RESULT_SECTIONS)[number]['id']
+type ResultTabId = (typeof RESULT_TABS)[number]['id']
+type ScreenId = 'input' | 'results'
 
 function toProblemData(d: ExampleData | ProblemData): ProblemData {
   return { n: d.n, m: d.m, p: [...d.p], v: [...d.v], ce: [...d.ce], c: d.c.map((r) => [...r]), ct: d.ct, maxM: d.maxM }
@@ -76,17 +77,6 @@ function downloadText(name: string, content: string) {
   URL.revokeObjectURL(url)
 }
 
-function scrollToId(id: string) {
-  const el = document.getElementById(id)
-  if (!el) return
-  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  el.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' })
-  // Move focus after scroll so keyboard/screen-reader users land on the section.
-  window.setTimeout(() => {
-    el.focus({ preventScroll: true })
-  }, reduced ? 0 : 250)
-}
-
 export default function App() {
   const [data, setData] = useState<ProblemData>(() => cloneData(DEFAULT_DATA))
   const [examples, setExamples] = useState<string[]>([])
@@ -100,14 +90,16 @@ export default function App() {
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<SolveResponse | null>(null)
   const [stale, setStale] = useState(false)
-  const [activeResult, setActiveResult] = useState<ResultSectionId>('resumen')
+  const [screen, setScreen] = useState<ScreenId>('input')
+  const [activeTab, setActiveTab] = useState<ResultTabId>('resumen')
   const [statusMsg, setStatusMsg] = useState('')
 
-  const resultRef = useRef<HTMLElement | null>(null)
-  const pendingScrollRef = useRef(false)
+  const inputScreenRef = useRef<HTMLElement | null>(null)
+  const resultsScreenRef = useRef<HTMLElement | null>(null)
 
   const pSum = useMemo(() => sum(data.p.map((x) => Number(x) || 0)), [data.p])
   const pMismatch = pSum !== Number(data.n)
+  const canViewResults = result !== null && !stale && solveState === 'done'
 
   // Health check on load (handles Render cold start)
   useEffect(() => {
@@ -144,38 +136,20 @@ export default function App() {
       })
   }, [serverState])
 
-  // After solve completes, scroll to results and focus.
+  // Keep focus on the active screen when switching (accessibility, respects reduced motion).
   useEffect(() => {
-    if (!pendingScrollRef.current || solveState !== 'done' || !result) return
-    pendingScrollRef.current = false
-    scrollToId('resultados')
-  }, [solveState, result])
-
-  // Track active result section while scrolling.
-  useEffect(() => {
-    if (!result) return
-    const ids = RESULT_SECTIONS.map((s) => s.id)
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const visible = entries
-          .filter((e) => e.isIntersecting)
-          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0]
-        if (visible?.target?.id && ids.includes(visible.target.id as ResultSectionId)) {
-          setActiveResult(visible.target.id as ResultSectionId)
-        }
-      },
-      { rootMargin: '-20% 0px -60% 0px', threshold: 0 },
-    )
-    for (const id of ids) {
-      const el = document.getElementById(id)
-      if (el) observer.observe(el)
-    }
-    return () => observer.disconnect()
-  }, [result])
+    const target = screen === 'input' ? inputScreenRef.current : resultsScreenRef.current
+    if (!target) return
+    const id = window.setTimeout(() => target.focus({ preventScroll: true }), 0)
+    return () => window.clearTimeout(id)
+  }, [screen])
 
   function markDirty() {
     setError(null)
-    if (result) setStale(true)
+    if (result) {
+      setStale(true)
+      setScreen('input')
+    }
   }
 
   function updateScalar<K extends 'n' | 'ct' | 'maxM'>(key: K, value: number) {
@@ -216,8 +190,8 @@ export default function App() {
       setSelectedExample('')
       setResult(null)
       setStale(false)
+      setScreen('input')
       setStatusMsg(`Archivo ${file.name} cargado.`)
-      scrollToId('entrada')
     } catch (e) {
       const msg = e instanceof ApiError ? e.message : 'No se pudo leer el archivo.'
       setError(msg)
@@ -235,8 +209,8 @@ export default function App() {
       setData(toProblemData(parsed))
       setResult(null)
       setStale(false)
+      setScreen('input')
       setStatusMsg(`Ejemplo ${name} cargado.`)
-      scrollToId('entrada')
     } catch (e) {
       const msg = e instanceof ApiError ? e.message : 'No se pudo cargar el ejemplo.'
       setError(msg)
@@ -249,20 +223,20 @@ export default function App() {
     setSolveState('running')
     setStale(false)
     setStatusMsg('Ejecutando el modelo. Esto puede tardar unos segundos...')
-    pendingScrollRef.current = true
     try {
       const payload = { datos: data, solver, limite }
       const res = await solve(payload)
       setResult(res)
       setSolveState('done')
-      setActiveResult('resumen')
+      setStale(false)
+      setActiveTab('resumen')
+      setScreen('results')
       setStatusMsg(res.optimo ? 'Ejecución terminada: se encontró un óptimo.' : 'Ejecución terminada: se encontró una solución (óptimo no probado).')
     } catch (e) {
       const msg = e instanceof ApiError ? e.message : 'Ocurrió un error al ejecutar.'
       setError(msg)
       setSolveState('error')
       setStatusMsg('')
-      pendingScrollRef.current = false
     }
   }
 
@@ -272,347 +246,208 @@ export default function App() {
     <div className="app">
       <a className="skip-link" href="#contenido">Saltar al contenido</a>
       <Header
-        solveState={solveState}
-        hasResult={!!result}
+        screen={screen}
+        canViewResults={canViewResults}
         stale={stale}
-        onGo={(id) => scrollToId(id)}
+        onGoInput={() => setScreen('input')}
+        onGoResults={() => { if (canViewResults) setScreen('results') }}
       />
 
       <div className="status-live sr-only" aria-live="polite" aria-atomic="true">{statusMsg}</div>
 
       <main id="contenido" className="main">
-        <div className="layout">
-          <div className="col-left">
-            <section id="entrada" className="card section-block" aria-labelledby="entrada-title" tabIndex={-1}>
-              <h2 id="entrada-title" className="section-title">1. Datos de entrada</h2>
+        <div className="viewport">
+          <div className={`track ${screen === 'results' ? 'show-results' : ''}`}>
+            <section
+              id="pantalla-entrada"
+              className="screen screen-input"
+              aria-label="Entrada y ejecución"
+              aria-hidden={screen !== 'input'}
+              inert={screen !== 'input' ? true : undefined}
+              tabIndex={-1}
+              ref={inputScreenRef}
+            >
+              <div className="screen-inner screen-input-inner">
+                <div className="input-layout">
+                  <div className="input-controls">
+                    <section className="card section-block" aria-labelledby="entrada-title">
+                      <h2 id="entrada-title" className="section-title">1. Datos de entrada</h2>
 
-              {serverState === 'loading' && (
-                <div className="notice info" role="status" aria-live="polite">
-                  <span className="spinner" aria-hidden="true" />
-                  <span>{serverMsg}</span>
-                </div>
-              )}
-              {serverState === 'error' && (
-                <div className="notice error" role="alert">
-                  <strong>No se pudo conectar al servidor.</strong> {serverMsg}
-                </div>
-              )}
+                      {serverState === 'loading' && (
+                        <div className="notice info" role="status" aria-live="polite">
+                          <span className="spinner" aria-hidden="true" />
+                          <span>{serverMsg}</span>
+                        </div>
+                      )}
+                      {serverState === 'error' && (
+                        <div className="notice error" role="alert">
+                          <strong>No se pudo conectar al servidor.</strong> {serverMsg}
+                        </div>
+                      )}
 
-              <FilePicker onFile={loadFromFile} />
+                      <FilePicker onFile={loadFromFile} />
 
-              <div className="fields-grid">
-                <label className="field">
-                  <span className="field-label">Ejemplo de DatosProyecto</span>
-                  <select
-                    value={selectedExample}
-                    onChange={(e) => void loadExample(e.target.value)}
-                    aria-label="Seleccionar ejemplo"
-                  >
-                    <option value="">Elegir...</option>
-                    {examples.map((name) => (
-                      <option key={name} value={name}>{name}</option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="field">
-                  <span className="field-label">n (personas)</span>
-                  <input type="number" min={0} value={data.n}
-                    onChange={(e) => updateScalar('n', Number(e.target.value))} />
-                </label>
-
-                <label className="field">
-                  <span className="field-label">m (opiniones)</span>
-                  <input type="number" min={1} max={60} value={data.m}
-                    onChange={(e) => updateM(Number(e.target.value))} />
-                </label>
-
-                <label className="field">
-                  <span className="field-label">ct (costo máx.)</span>
-                  <input type="number" min={0} step="any" value={data.ct}
-                    onChange={(e) => updateScalar('ct', Number(e.target.value))} />
-                </label>
-
-                <label className="field">
-                  <span className="field-label">maxM (movimientos máx.)</span>
-                  <input type="number" min={0} value={data.maxM}
-                    onChange={(e) => updateScalar('maxM', Number(e.target.value))} />
-                </label>
-              </div>
-
-              {pMismatch && (
-                <div className="notice warn" role="status" aria-live="polite">
-                  La suma de p es <strong className="tabnum">{pSum}</strong> y n es <strong className="tabnum">{data.n}</strong>. Deben coincidir para poder resolver.
-                </div>
-              )}
-
-              <h3 className="subsection-title">Distribución por opinión (p, v, ce)</h3>
-              <p className="help-text">La tabla se puede desplazar horizontalmente en pantallas pequeñas.</p>
-              <div className="table-wrap" tabIndex={0} role="region" aria-label="Tabla de distribución por opinión" aria-describedby="dist-scroll-hint">
-                <span id="dist-scroll-hint" className="sr-only">Use desplazamiento horizontal para ver todas las columnas.</span>
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th scope="col" className="rowhead">Opinión</th>
-                      {data.p.map((_, i) => <th key={i} scope="col" className="tabnum">{i + 1}</th>)}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <th scope="row" className="rowhead">p (personas)</th>
-                      {data.p.map((val, i) => (
-                        <td key={i}>
-                          <input className="cell-input" type="number" min={0} step={1} value={val}
-                            aria-label={`p opinión ${i + 1}`}
-                            onChange={(e) => updateArray('p', i, Number(e.target.value))} />
-                        </td>
-                      ))}
-                    </tr>
-                    <tr>
-                      <th scope="row" className="rowhead">v (valor)</th>
-                      {data.v.map((val, i) => (
-                        <td key={i}>
-                          <input className="cell-input" type="number" min={0} max={1} step="any" value={val}
-                            aria-label={`v opinión ${i + 1}`}
-                            onChange={(e) => updateArray('v', i, Number(e.target.value))} />
-                        </td>
-                      ))}
-                    </tr>
-                    <tr>
-                      <th scope="row" className="rowhead">ce (costo extra)</th>
-                      {data.ce.map((val, i) => (
-                        <td key={i}>
-                          <input className="cell-input" type="number" min={0} step="any" value={val}
-                            aria-label={`ce opinión ${i + 1}`}
-                            onChange={(e) => updateArray('ce', i, Number(e.target.value))} />
-                        </td>
-                      ))}
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-
-              <h3 className="subsection-title">Matriz de costos c (fila: desde, columna: hacia)</h3>
-              <p className="help-text">La tabla se puede desplazar horizontalmente.</p>
-              <div className="table-wrap" tabIndex={0} role="region" aria-label="Matriz de costos c" aria-describedby="cost-scroll-hint">
-                <span id="cost-scroll-hint" className="sr-only">Use desplazamiento horizontal para ver todas las columnas de la matriz.</span>
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th scope="col" className="rowhead">Desde \ Hacia</th>
-                      {data.c.map((_, j) => <th key={j} scope="col" className="tabnum">{j + 1}</th>)}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.c.map((row, i) => (
-                      <tr key={i}>
-                        <th scope="row" className="rowhead tabnum">{i + 1}</th>
-                        {row.map((val, j) => (
-                          <td key={j}>
-                            <input className="cell-input" type="number" min={0} step="any" value={val}
-                              aria-label={`costo de opinión ${i + 1} a ${j + 1}`}
-                              onChange={(e) => updateMatrix(i, j, Number(e.target.value))} />
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-
-            <section id="ejecucion" className="card section-block" aria-labelledby="ejecucion-title" tabIndex={-1}>
-              <h2 id="ejecucion-title" className="section-title">2. Ejecutar</h2>
-              <p className="muted" style={{ marginTop: 0 }}>
-                Se generará <code className="inline-code">DatosProyecto.dzn</code>, se ejecutará <code className="inline-code">Proyecto.mzn</code> y se mostrarán los resultados.
-              </p>
-              <div className="fields-grid fields-grid-2">
-                <label className="field">
-                  <span className="field-label">Solver</span>
-                  <select value={solver} onChange={(e) => setSolver(e.target.value as SolverId)}>
-                    <option value="highs">HiGHS</option>
-                    <option value="coin-bc">COIN-BC</option>
-                    <option value="gecode">Gecode</option>
-                  </select>
-                </label>
-                <label className="field">
-                  <span className="field-label">Tiempo límite (s)</span>
-                  <input type="number" min={1} max={3600} value={limite}
-                    onChange={(e) => setLimite(Number(e.target.value))} />
-                </label>
-              </div>
-
-              {error && (
-                <div className="notice error" role="alert" aria-live="assertive">
-                  <strong>Error:</strong> {error}
-                </div>
-              )}
-
-              <div className="solve-bar">
-                <button type="button" className="btn-primary" onClick={() => void onSolve()} disabled={!canSolve}>
-                  {solveState === 'running' ? 'Ejecutando Proyecto.mzn...' : 'Generar DatosProyecto.dzn y ejecutar'}
-                </button>
-                {result && solveState !== 'running' && (
-                  <button type="button" className="btn-secondary" onClick={() => scrollToId('resultados')}>
-                    Ver resultados ↓
-                  </button>
-                )}
-              </div>
-              {solveState === 'running' && (
-                <div className="notice info" role="status" aria-live="polite" style={{ marginTop: 12 }}>
-                  <span className="spinner" aria-hidden="true" />
-                  <span>Ejecutando el solver. No cierre esta página.</span>
-                </div>
-              )}
-            </section>
-          </div>
-
-          <div className="col-right">
-            <section id="resultados" className="card section-block results-shell" aria-labelledby="resultados-title" tabIndex={-1} ref={resultRef}>
-              <div className="results-header">
-                <h2 id="resultados-title" className="section-title" style={{ marginBottom: 0 }}>3. Resultados</h2>
-                {result && (
-                  <span className={`badge ${result.optimo ? 'badge-ok' : 'badge-warn'}`}>
-                    {result.optimo ? 'Óptimo' : 'Mejor solución encontrada'}
-                  </span>
-                )}
-              </div>
-
-              {stale && result && (
-                <div className="notice warn" role="status" aria-live="polite">
-                  Los datos cambiaron después de la última ejecución. Los resultados mostrados corresponden a la ejecución anterior.
-                </div>
-              )}
-
-              {!result && solveState !== 'running' && (
-                <div className="empty-state">
-                  <p className="empty-title">Aún no hay resultados</p>
-                  <p className="muted">Cargue un ejemplo o ingrese los datos, luego pulse <strong>Generar DatosProyecto.dzn y ejecutar</strong>. La solución aparecerá aquí.</p>
-                  <button type="button" className="btn-secondary" onClick={() => scrollToId('entrada')}>Ir a los datos</button>
-                </div>
-              )}
-
-              {solveState === 'running' && !result && (
-                <div className="empty-state">
-                  <p className="empty-title">Ejecutando...</p>
-                  <p className="muted">El modelo se está resolviendo. Al terminar, la vista se moverá a esta sección.</p>
-                </div>
-              )}
-
-              {result && (
-                <>
-                  <nav className="result-nav" aria-label="Secciones de resultados">
-                    {RESULT_SECTIONS.map((s) => (
-                      <button
-                        key={s.id}
-                        type="button"
-                        className={`result-nav-btn ${activeResult === s.id ? 'active' : ''}`}
-                        aria-current={activeResult === s.id ? 'true' : undefined}
-                        onClick={() => {
-                          setActiveResult(s.id)
-                          scrollToId(s.id)
-                        }}
-                      >
-                        {s.label}
-                      </button>
-                    ))}
-                  </nav>
-
-                  <div id="resumen" className="result-section" tabIndex={-1} aria-labelledby="resumen-title">
-                    <h3 id="resumen-title" className="result-section-title">Resumen</h3>
-                    <div className="kpis">
-                      <div className="kpi">
-                        <span className="kpi-label">Polarización final</span>
-                        <span className="kpi-value tabnum">{num(result.pol)}</span>
-                        <span className="kpi-meta">Antes: <span className="tabnum">{num(result.pol_inicial)}</span></span>
-                      </div>
-                      <div className="kpi">
-                        <span className="kpi-label">Costo usado / ct</span>
-                        <span className="kpi-value tabnum">{num(result.costo)} <span className="kpi-of">/ {num(data.ct)}</span></span>
-                        <div className="bar" aria-hidden="true"><i style={{ width: `${data.ct > 0 ? Math.min(100, (100 * result.costo) / data.ct) : 0}%` }} /></div>
-                        <span className="sr-only">{Math.round(data.ct > 0 ? (100 * result.costo) / data.ct : 0)}% del costo máximo</span>
-                      </div>
-                      <div className="kpi">
-                        <span className="kpi-label">Movimientos / maxM</span>
-                        <span className="kpi-value tabnum">{num(result.pasos)} <span className="kpi-of">/ {num(data.maxM)}</span></span>
-                        <div className="bar" aria-hidden="true"><i style={{ width: `${data.maxM > 0 ? Math.min(100, (100 * result.pasos) / data.maxM) : 0}%` }} /></div>
-                        <span className="sr-only">{Math.round(data.maxM > 0 ? (100 * result.pasos) / data.maxM : 0)}% de movimientos máximos</span>
-                      </div>
-                      <div className="kpi">
-                        <span className="kpi-label">Mediana final</span>
-                        <span className="kpi-value tabnum">{num(result.mediana)}</span>
-                        <span className="kpi-meta">Antes: <span className="tabnum">{num(result.mediana_inicial)}</span></span>
-                      </div>
-                    </div>
-
-                    <h4 className="subsection-title">Estado y verificación</h4>
-                    <p className="muted" style={{ marginTop: 0 }}>
-                      {result.optimo ? 'El solver reportó óptimo.' : 'El solver no probó óptimo dentro del límite; esta es la mejor solución encontrada.'}
-                    </p>
-                    <ul className="checks" aria-label="Verificación independiente de restricciones">
-                      {result.chequeos.map((c) => (
-                        <li key={c.nombre} className={`check ${c.ok ? 'ok' : 'bad'}`}>
-                          <span className="check-icon" aria-hidden="true">{c.ok ? '✓' : '✕'}</span>
-                          <span>{c.nombre}</span>
-                          <span className="sr-only">: {c.ok ? 'cumple' : 'no cumple'}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-
-                  <div id="distribucion" className="result-section" tabIndex={-1} aria-labelledby="distribucion-title">
-                    <h3 id="distribucion-title" className="result-section-title">Distribución</h3>
-                    <DistributionChart p={data.p} q={result.q} v={data.v} />
-                  </div>
-
-                  <div id="movimientos" className="result-section" tabIndex={-1} aria-labelledby="movimientos-title">
-                    <h3 id="movimientos-title" className="result-section-title">Movimientos</h3>
-                    <h4 className="subsection-title" style={{ marginTop: 0 }}>Qué hacer</h4>
-                    {result.movimientos.length === 0 ? (
-                      <p className="muted">No conviene (o no es posible) mover a nadie.</p>
-                    ) : (
-                      <div className="table-wrap" tabIndex={0} role="region" aria-label="Tabla de movimientos recomendados">
-                        <table className="data-table result-table">
-                          <thead>
-                            <tr>
-                              <th scope="col">Desde</th>
-                              <th scope="col">Hacia</th>
-                              <th scope="col">Personas</th>
-                              <th scope="col">Costo</th>
-                              <th scope="col">Movimientos</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {result.movimientos.map((m, idx) => (
-                              <tr key={idx}>
-                                <td>Op. {m.desde}</td>
-                                <td>Op. {m.hacia}</td>
-                                <td className="tabnum">{m.personas}</td>
-                                <td className="tabnum">{num(m.costo)}</td>
-                                <td className="tabnum">{m.movs}</td>
-                              </tr>
+                      <div className="fields-grid">
+                        <label className="field">
+                          <span className="field-label">Ejemplo de DatosProyecto</span>
+                          <select
+                            value={selectedExample}
+                            onChange={(e) => void loadExample(e.target.value)}
+                            aria-label="Seleccionar ejemplo"
+                          >
+                            <option value="">Elegir...</option>
+                            {examples.map((name) => (
+                              <option key={name} value={name}>{name}</option>
                             ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
+                          </select>
+                        </label>
 
-                    <h4 className="subsection-title">Matriz x (personas movidas)</h4>
-                    <p className="help-text">Filas: opinión origen. Columnas: opinión destino. La tabla se puede desplazar horizontalmente.</p>
-                    <div className="table-wrap" tabIndex={0} role="region" aria-label="Matriz x de movimientos">
-                      <table className="data-table result-table matrix-table">
+                        <label className="field">
+                          <span className="field-label">n (personas)</span>
+                          <input type="number" min={0} value={data.n}
+                            onChange={(e) => updateScalar('n', Number(e.target.value))} />
+                        </label>
+
+                        <label className="field">
+                          <span className="field-label">m (opiniones)</span>
+                          <input type="number" min={1} max={60} value={data.m}
+                            onChange={(e) => updateM(Number(e.target.value))} />
+                        </label>
+
+                        <label className="field">
+                          <span className="field-label">ct (costo máx.)</span>
+                          <input type="number" min={0} step="any" value={data.ct}
+                            onChange={(e) => updateScalar('ct', Number(e.target.value))} />
+                        </label>
+
+                        <label className="field">
+                          <span className="field-label">maxM (movimientos máx.)</span>
+                          <input type="number" min={0} value={data.maxM}
+                            onChange={(e) => updateScalar('maxM', Number(e.target.value))} />
+                        </label>
+                      </div>
+
+                      {pMismatch && (
+                        <div className="notice warn" role="status" aria-live="polite">
+                          La suma de p es <strong className="tabnum">{pSum}</strong> y n es <strong className="tabnum">{data.n}</strong>. Deben coincidir para poder resolver.
+                        </div>
+                      )}
+                    </section>
+
+                    <section id="ejecucion" className="card section-block" aria-labelledby="ejecucion-title">
+                      <h2 id="ejecucion-title" className="section-title">2. Ejecutar</h2>
+                      <p className="muted" style={{ marginTop: 0 }}>
+                        Se generará <code className="inline-code">DatosProyecto.dzn</code>, se ejecutará <code className="inline-code">Proyecto.mzn</code> y se mostrarán los resultados.
+                      </p>
+                      <div className="fields-grid fields-grid-2">
+                        <label className="field">
+                          <span className="field-label">Solver</span>
+                          <select value={solver} onChange={(e) => setSolver(e.target.value as SolverId)}>
+                            <option value="highs">HiGHS</option>
+                            <option value="coin-bc">COIN-BC</option>
+                            <option value="gecode">Gecode</option>
+                          </select>
+                        </label>
+                        <label className="field">
+                          <span className="field-label">Tiempo límite (s)</span>
+                          <input type="number" min={1} max={3600} value={limite}
+                            onChange={(e) => setLimite(Number(e.target.value))} />
+                        </label>
+                      </div>
+
+                      {error && (
+                        <div className="notice error" role="alert" aria-live="assertive">
+                          <strong>Error:</strong> {error}
+                        </div>
+                      )}
+
+                      <div className="solve-bar">
+                        <button type="button" className="btn-primary" onClick={() => void onSolve()} disabled={!canSolve}>
+                          {solveState === 'running' ? 'Ejecutando Proyecto.mzn...' : 'Generar DatosProyecto.dzn y ejecutar'}
+                        </button>
+                        {canViewResults && (
+                          <button type="button" className="btn-secondary" onClick={() => setScreen('results')}>
+                            Ver resultados →
+                          </button>
+                        )}
+                      </div>
+                      {solveState === 'running' && (
+                        <div className="notice info" role="status" aria-live="polite" style={{ marginTop: 12 }}>
+                          <span className="spinner" aria-hidden="true" />
+                          <span>Ejecutando el solver. No cierre esta página.</span>
+                        </div>
+                      )}
+                    </section>
+                  </div>
+
+                  <div className="input-tables card section-block">
+                    <h3 className="subsection-title" style={{ marginTop: 0 }}>Distribución por opinión (p, v, ce)</h3>
+                    <p className="help-text">La tabla se puede desplazar horizontalmente en pantallas pequeñas.</p>
+                    <div className="table-wrap" tabIndex={0} role="region" aria-label="Tabla de distribución por opinión" aria-describedby="dist-scroll-hint">
+                      <span id="dist-scroll-hint" className="sr-only">Use desplazamiento horizontal para ver todas las columnas.</span>
+                      <table className="data-table">
                         <thead>
                           <tr>
-                            <th scope="col" className="rowhead">Origen \ Destino</th>
-                            {result.q.map((_, j) => <th key={j} scope="col" className="tabnum">{j + 1}</th>)}
+                            <th scope="col" className="rowhead">Opinión</th>
+                            {data.p.map((_, i) => <th key={i} scope="col" className="tabnum">{i + 1}</th>)}
                           </tr>
                         </thead>
                         <tbody>
-                          {result.x.map((row, i) => (
+                          <tr>
+                            <th scope="row" className="rowhead">p (personas)</th>
+                            {data.p.map((val, i) => (
+                              <td key={i}>
+                                <input className="cell-input" type="number" min={0} step={1} value={val}
+                                  aria-label={`p opinión ${i + 1}`}
+                                  onChange={(e) => updateArray('p', i, Number(e.target.value))} />
+                              </td>
+                            ))}
+                          </tr>
+                          <tr>
+                            <th scope="row" className="rowhead">v (valor)</th>
+                            {data.v.map((val, i) => (
+                              <td key={i}>
+                                <input className="cell-input" type="number" min={0} max={1} step="any" value={val}
+                                  aria-label={`v opinión ${i + 1}`}
+                                  onChange={(e) => updateArray('v', i, Number(e.target.value))} />
+                              </td>
+                            ))}
+                          </tr>
+                          <tr>
+                            <th scope="row" className="rowhead">ce (costo extra)</th>
+                            {data.ce.map((val, i) => (
+                              <td key={i}>
+                                <input className="cell-input" type="number" min={0} step="any" value={val}
+                                  aria-label={`ce opinión ${i + 1}`}
+                                  onChange={(e) => updateArray('ce', i, Number(e.target.value))} />
+                              </td>
+                            ))}
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+
+                    <h3 className="subsection-title">Matriz de costos c (fila: desde, columna: hacia)</h3>
+                    <p className="help-text">La tabla se puede desplazar horizontalmente.</p>
+                    <div className="table-wrap" tabIndex={0} role="region" aria-label="Matriz de costos c" aria-describedby="cost-scroll-hint">
+                      <span id="cost-scroll-hint" className="sr-only">Use desplazamiento horizontal para ver todas las columnas de la matriz.</span>
+                      <table className="data-table">
+                        <thead>
+                          <tr>
+                            <th scope="col" className="rowhead">Desde \ Hacia</th>
+                            {data.c.map((_, j) => <th key={j} scope="col" className="tabnum">{j + 1}</th>)}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {data.c.map((row, i) => (
                             <tr key={i}>
                               <th scope="row" className="rowhead tabnum">{i + 1}</th>
                               {row.map((val, j) => (
-                                <td key={j} className={`tabnum ${val > 0 ? 'cell-moved' : 'cell-zero'}`}>{val}</td>
+                                <td key={j}>
+                                  <input className="cell-input" type="number" min={0} step="any" value={val}
+                                    aria-label={`costo de opinión ${i + 1} a ${j + 1}`}
+                                    onChange={(e) => updateMatrix(i, j, Number(e.target.value))} />
+                                </td>
                               ))}
                             </tr>
                           ))}
@@ -620,57 +455,234 @@ export default function App() {
                       </table>
                     </div>
                   </div>
+                </div>
+              </div>
+            </section>
 
-                  <div id="detalle" className="result-section" tabIndex={-1} aria-labelledby="detalle-title">
-                    <h3 id="detalle-title" className="result-section-title">Detalle</h3>
-                    <dl className="detail-grid">
-                      <div><dt>Solver</dt><dd>{result.solver}</dd></div>
-                      <div><dt>Tiempo</dt><dd className="tabnum">{result.segundos.toFixed(2)} s</dd></div>
-                      <div><dt>Nodos B&amp;B</dt><dd className="tabnum">{result.nodos ?? 'No reportado'}</dd></div>
-                      <div><dt>Estado</dt><dd>{result.optimo ? 'Óptimo reportado' : 'Mejor solución encontrada (óptimo no probado)'}</dd></div>
-                    </dl>
-
-                    <h4 className="subsection-title">DatosProyecto.dzn generado</h4>
-                    <pre className="code-block" aria-label="Contenido de DatosProyecto.dzn">{result.dzn}</pre>
-                    <button type="button" className="btn-secondary" onClick={() => downloadText('DatosProyecto.dzn', result.dzn)}>
-                      Descargar .dzn
+            <section
+              id="pantalla-resultados"
+              className="screen screen-results"
+              aria-label="Resultados"
+              aria-hidden={screen !== 'results'}
+              inert={screen !== 'results' ? true : undefined}
+              tabIndex={-1}
+              ref={resultsScreenRef}
+            >
+              <div className="screen-inner screen-results-inner">
+                <div className="results-top">
+                  <div className="results-top-left">
+                    <button type="button" className="btn-secondary btn-back" onClick={() => setScreen('input')}>
+                      ← Volver a la entrada
                     </button>
-
-                    <details className="details-block">
-                      <summary>Salida de MiniZinc</summary>
-                      <pre className="code-block" aria-label="Salida de MiniZinc">{result.salida || '(sin salida)'}</pre>
-                    </details>
+                    <h2 className="section-title results-title">Resultados</h2>
+                    {result && (
+                      <span className={`badge ${result.optimo ? 'badge-ok' : 'badge-warn'}`}>
+                        {result.optimo ? 'Óptimo' : 'Mejor solución encontrada'}
+                      </span>
+                    )}
                   </div>
-                </>
-              )}
+                </div>
+
+                {stale && result && (
+                  <div className="notice warn" role="status" aria-live="polite">
+                    Los datos cambiaron después de la última ejecución. Los resultados mostrados corresponden a la ejecución anterior.
+                  </div>
+                )}
+
+                {!result && solveState !== 'running' && (
+                  <div className="empty-state">
+                    <p className="empty-title">Aún no hay resultados</p>
+                    <p className="muted">Cargue un ejemplo o ingrese los datos, luego pulse <strong>Generar DatosProyecto.dzn y ejecutar</strong>. La solución aparecerá aquí.</p>
+                    <button type="button" className="btn-secondary" onClick={() => setScreen('input')}>Ir a los datos</button>
+                  </div>
+                )}
+
+                {solveState === 'running' && !result && (
+                  <div className="empty-state">
+                    <p className="empty-title">Ejecutando...</p>
+                    <p className="muted">El modelo se está resolviendo. Al terminar, la vista se moverá a esta sección.</p>
+                  </div>
+                )}
+
+                {result && (
+                  <>
+                    <div className="tabs" role="tablist" aria-label="Secciones de resultados">
+                      {RESULT_TABS.map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          role="tab"
+                          id={`tab-${tab.id}`}
+                          aria-selected={activeTab === tab.id}
+                          aria-controls={`panel-${tab.id}`}
+                          tabIndex={activeTab === tab.id ? 0 : -1}
+                          className={`tab-btn ${activeTab === tab.id ? 'active' : ''}`}
+                          onClick={() => setActiveTab(tab.id)}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="tab-panels">
+                      {activeTab === 'resumen' && (
+                        <div id="panel-resumen" role="tabpanel" aria-labelledby="tab-resumen" className="tab-panel">
+                          <div className="panel-scroll">
+                            <div className="kpis">
+                              <div className="kpi">
+                                <span className="kpi-label">Polarización final</span>
+                                <span className="kpi-value tabnum">{num(result.pol)}</span>
+                                <span className="kpi-meta">Antes: <span className="tabnum">{num(result.pol_inicial)}</span></span>
+                              </div>
+                              <div className="kpi">
+                                <span className="kpi-label">Costo usado / ct</span>
+                                <span className="kpi-value tabnum">{num(result.costo)} <span className="kpi-of">/ {num(data.ct)}</span></span>
+                                <div className="bar" aria-hidden="true"><i style={{ width: `${data.ct > 0 ? Math.min(100, (100 * result.costo) / data.ct) : 0}%` }} /></div>
+                                <span className="sr-only">{Math.round(data.ct > 0 ? (100 * result.costo) / data.ct : 0)}% del costo máximo</span>
+                              </div>
+                              <div className="kpi">
+                                <span className="kpi-label">Movimientos / maxM</span>
+                                <span className="kpi-value tabnum">{num(result.pasos)} <span className="kpi-of">/ {num(data.maxM)}</span></span>
+                                <div className="bar" aria-hidden="true"><i style={{ width: `${data.maxM > 0 ? Math.min(100, (100 * result.pasos) / data.maxM) : 0}%` }} /></div>
+                                <span className="sr-only">{Math.round(data.maxM > 0 ? (100 * result.pasos) / data.maxM : 0)}% de movimientos máximos</span>
+                              </div>
+                              <div className="kpi">
+                                <span className="kpi-label">Mediana final</span>
+                                <span className="kpi-value tabnum">{num(result.mediana)}</span>
+                                <span className="kpi-meta">Antes: <span className="tabnum">{num(result.mediana_inicial)}</span></span>
+                              </div>
+                            </div>
+
+                            <h3 className="subsection-title">Estado y verificación</h3>
+                            <p className="muted" style={{ marginTop: 0 }}>
+                              {result.optimo ? 'El solver reportó óptimo.' : 'El solver no probó óptimo dentro del límite; esta es la mejor solución encontrada.'}
+                            </p>
+                            <ul className="checks" aria-label="Verificación independiente de restricciones">
+                              {result.chequeos.map((c) => (
+                                <li key={c.nombre} className={`check ${c.ok ? 'ok' : 'bad'}`}>
+                                  <span className="check-icon" aria-hidden="true">{c.ok ? '✓' : '✕'}</span>
+                                  <span>{c.nombre}</span>
+                                  <span className="sr-only">: {c.ok ? 'cumple' : 'no cumple'}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        </div>
+                      )}
+
+                      {activeTab === 'distribucion' && (
+                        <div id="panel-distribucion" role="tabpanel" aria-labelledby="tab-distribucion" className="tab-panel tab-panel-fill">
+                          <DistributionChart p={data.p} q={result.q} v={data.v} />
+                        </div>
+                      )}
+
+                      {activeTab === 'movimientos' && (
+                        <div id="panel-movimientos" role="tabpanel" aria-labelledby="tab-movimientos" className="tab-panel">
+                          <div className="two-col-panel">
+                            <div className="panel-col">
+                              <h3 className="subsection-title" style={{ marginTop: 0 }}>Qué hacer</h3>
+                              {result.movimientos.length === 0 ? (
+                                <p className="muted">No conviene (o no es posible) mover a nadie.</p>
+                              ) : (
+                                <div className="table-wrap" tabIndex={0} role="region" aria-label="Tabla de movimientos recomendados">
+                                  <table className="data-table result-table">
+                                    <thead>
+                                      <tr>
+                                        <th scope="col">Desde</th>
+                                        <th scope="col">Hacia</th>
+                                        <th scope="col">Personas</th>
+                                        <th scope="col">Costo</th>
+                                        <th scope="col">Movimientos</th>
+                                      </tr>
+                                    </thead>
+                                    <tbody>
+                                      {result.movimientos.map((m, idx) => (
+                                        <tr key={idx}>
+                                          <td>Op. {m.desde}</td>
+                                          <td>Op. {m.hacia}</td>
+                                          <td className="tabnum">{m.personas}</td>
+                                          <td className="tabnum">{num(m.costo)}</td>
+                                          <td className="tabnum">{m.movs}</td>
+                                        </tr>
+                                      ))}
+                                    </tbody>
+                                  </table>
+                                </div>
+                              )}
+                            </div>
+                            <div className="panel-col">
+                              <h3 className="subsection-title" style={{ marginTop: 0 }}>Matriz x (personas movidas)</h3>
+                              <p className="help-text">Filas: opinión origen. Columnas: opinión destino. La tabla se puede desplazar horizontalmente.</p>
+                              <div className="table-wrap" tabIndex={0} role="region" aria-label="Matriz x de movimientos">
+                                <table className="data-table result-table matrix-table">
+                                  <thead>
+                                    <tr>
+                                      <th scope="col" className="rowhead">Origen \ Destino</th>
+                                      {result.q.map((_, j) => <th key={j} scope="col" className="tabnum">{j + 1}</th>)}
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {result.x.map((row, i) => (
+                                      <tr key={i}>
+                                        <th scope="row" className="rowhead tabnum">{i + 1}</th>
+                                        {row.map((val, j) => (
+                                          <td key={j} className={`tabnum ${val > 0 ? 'cell-moved' : 'cell-zero'}`}>{val}</td>
+                                        ))}
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {activeTab === 'detalle' && (
+                        <div id="panel-detalle" role="tabpanel" aria-labelledby="tab-detalle" className="tab-panel">
+                          <div className="two-col-panel two-col-panel-detail">
+                            <div className="panel-col">
+                              <dl className="detail-grid">
+                                <div><dt>Solver</dt><dd>{result.solver}</dd></div>
+                                <div><dt>Tiempo</dt><dd className="tabnum">{result.segundos.toFixed(2)} s</dd></div>
+                                <div><dt>Nodos B&amp;B</dt><dd className="tabnum">{result.nodos ?? 'No reportado'}</dd></div>
+                                <div><dt>Estado</dt><dd>{result.optimo ? 'Óptimo reportado' : 'Mejor solución encontrada (óptimo no probado)'}</dd></div>
+                              </dl>
+
+                              <h3 className="subsection-title">DatosProyecto.dzn generado</h3>
+                              <pre className="code-block" aria-label="Contenido de DatosProyecto.dzn">{result.dzn}</pre>
+                              <button type="button" className="btn-secondary" onClick={() => downloadText('DatosProyecto.dzn', result.dzn)}>
+                                Descargar .dzn
+                              </button>
+                            </div>
+                            <div className="panel-col panel-col-output">
+                              <h3 className="subsection-title" style={{ marginTop: 0 }}>Salida de MiniZinc</h3>
+                              <pre className="code-block code-block-fill" aria-label="Salida de MiniZinc">{result.salida || '(sin salida)'}</pre>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
             </section>
           </div>
         </div>
       </main>
-
-      <div className="mobile-action-bar">
-        <button type="button" className="btn-primary" onClick={() => void onSolve()} disabled={!canSolve}>
-          {solveState === 'running' ? 'Ejecutando...' : 'Ejecutar'}
-        </button>
-        {result && (
-          <button type="button" className="btn-secondary" onClick={() => scrollToId('resultados')}>
-            Ver resultados ↓
-          </button>
-        )}
-      </div>
     </div>
   )
 }
-
 function Header(props: {
-  solveState: SolveState
-  hasResult: boolean
+  screen: ScreenId
+  canViewResults: boolean
   stale: boolean
-  onGo: (id: string) => void
+  onGoInput: () => void
+  onGoResults: () => void
 }) {
-  const { solveState, hasResult, stale, onGo } = props
-  const step2 = solveState === 'running' ? 'active' : hasResult ? 'done' : ''
-  const step3 = hasResult ? (stale ? 'warn' : 'active') : ''
+  const { screen, canViewResults, stale, onGoInput, onGoResults } = props
+  const inputActive = screen === 'input'
+  const resultsActive = screen === 'results'
 
   return (
     <header className="app-header">
@@ -681,14 +693,24 @@ function Header(props: {
         </div>
       </div>
       <nav className="steps" aria-label="Pasos">
-        <button type="button" className={`step ${!hasResult ? 'active' : 'done'}`} onClick={() => onGo('entrada')}>
-          <span className="step-num">1</span> <span className="step-label">Entrada</span>
+        <button
+          type="button"
+          className={`step ${inputActive ? 'active' : canViewResults ? 'done' : ''}`}
+          aria-current={inputActive ? 'step' : undefined}
+          onClick={onGoInput}
+        >
+          <span className="step-num">1</span> <span className="step-label">Entrada y ejecución</span>
         </button>
-        <button type="button" className={`step ${step2}`} onClick={() => onGo('ejecucion')}>
-          <span className="step-num">2</span> <span className="step-label">Ejecución</span>
-        </button>
-        <button type="button" className={`step ${step3}`} onClick={() => onGo('resultados')}>
-          <span className="step-num">3</span> <span className="step-label">Resultados</span>
+        <button
+          type="button"
+          className={`step ${resultsActive ? 'active' : ''}`}
+          aria-current={resultsActive ? 'step' : undefined}
+          onClick={onGoResults}
+          disabled={!canViewResults}
+          aria-disabled={!canViewResults}
+          title={!canViewResults ? (stale ? 'Vuelva a ejecutar para ver resultados actualizados' : 'Ejecute primero para ver resultados') : undefined}
+        >
+          <span className="step-num">2</span> <span className="step-label">Resultados</span>
         </button>
       </nav>
     </header>
