@@ -88,6 +88,7 @@ export default function App() {
   const [serverMsg, setServerMsg] = useState('Comprobando conexión con el servidor...')
   const [solveState, setSolveState] = useState<SolveState>('idle')
   const [error, setError] = useState<string | null>(null)
+  const [fileError, setFileError] = useState<string | null>(null)
   const [result, setResult] = useState<SolveResponse | null>(null)
   const [stale, setStale] = useState(false)
   const [screen, setScreen] = useState<ScreenId>('input')
@@ -182,6 +183,7 @@ export default function App() {
 
   async function loadFromFile(file: File) {
     setError(null)
+    setFileError(null)
     setStatusMsg(`Cargando archivo ${file.name}...`)
     try {
       const texto = await file.text()
@@ -194,7 +196,7 @@ export default function App() {
       setStatusMsg(`Archivo ${file.name} cargado.`)
     } catch (e) {
       const msg = e instanceof ApiError ? e.message : 'No se pudo leer el archivo.'
-      setError(msg)
+      setFileError(msg)
       setStatusMsg('')
     }
   }
@@ -203,6 +205,7 @@ export default function App() {
     setSelectedExample(name)
     if (!name) return
     setError(null)
+    setFileError(null)
     setStatusMsg(`Cargando ejemplo ${name}...`)
     try {
       const parsed = await getExample(name)
@@ -286,6 +289,11 @@ export default function App() {
                       )}
 
                       <FilePicker onFile={loadFromFile} />
+                      {fileError && (
+                        <div className="notice error" role="alert" aria-live="assertive">
+                          <strong>Error al cargar el archivo:</strong> {fileError}
+                        </div>
+                      )}
 
                       <div className="fields-grid">
                         <label className="field">
