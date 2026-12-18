@@ -74,7 +74,7 @@ Backend (desde la raíz del repo, con entorno Python activo):
   Linux/macOS: PYTHONPATH=ProyectoGUIFuentes/back pytest -q ProyectoGUIFuentes/back/tests
   Windows (PowerShell): $env:PYTHONPATH="ProyectoGUIFuentes/back"; pytest -q ProyectoGUIFuentes/back/tests
 
-Las pruebas de resolución real (HiGHS) se omiten si MiniZinc no está instalado.
+Las pruebas de resolución real (HiGHS y gecode ) se omiten si MiniZinc no está instalado.
 
 Frontend:
   cd ProyectoGUIFuentes/front
@@ -82,24 +82,3 @@ Frontend:
 
 Pruebas por lote (genera resultados_pruebas.csv):
   python ProyectoGUIFuentes/back/probar.py --solver highs --limite 60
-
-==================================================
-DESPLIEGUE
-==================================================
-Back (Render, Docker):
-  - Crear Web Service desde el repo, runtime Docker.
-  - Render usa render.yaml (dockerfilePath, healthCheckPath /api/health).
-  - Configurar CORS_ORIGINS con la URL del front en Vercel.
-  - Plan gratuito: el servicio se apaga tras inactividad; la UI muestra "Iniciando servidor...".
-
-Front (Vercel):
-  - Importar repo en Vercel.
-  - Root Directory: ProyectoGUIFuentes/front
-  - Framework: Vite (detectado).
-  - Variable de entorno: VITE_API_URL=https://<tu-back>.onrender.com
-  - Redeploy tras cambiar variables.
-
-Variables importantes:
-  Back:  CORS_ORIGINS, MINIZINC_BIN, MODEL_PATH, EXAMPLES_DIR, WRITE_ROOT_DZN,
-         MAX_UPLOAD_BYTES, MAX_M, MAX_N, MAX_SOLVER_SECONDS, MAX_CONCURRENT_SOLVES.
-  Front: VITE_API_URL.
