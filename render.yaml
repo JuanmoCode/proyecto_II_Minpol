@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: minpol-back
+    runtime: docker
+    plan: free
+    dockerfilePath: ./ProyectoGUIFuentes/back/Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    envVars:
+      - key: CORS_ORIGINS
+        sync: false
+      - key: WRITE_ROOT_DZN
+        value: "false"
+      - key: MAX_UPLOAD_BYTES
+        value: "5000000"
+      - key: MAX_M
+        value: "60"
+      - key: MAX_N
+        value: "100000"
+      - key: MAX_SOLVER_SECONDS
+        value: "120"
+      - key: MAX_CONCURRENT_SOLVES
+        value: "1"
+      - key: DEFAULT_SOLVER_SECONDS
+        value: "60"
