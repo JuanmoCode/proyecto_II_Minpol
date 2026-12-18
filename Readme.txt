@@ -2,6 +2,12 @@ MinPol - Minimizar la polarización de una población
 Proyecto de Análisis de Algoritmos II
 
 ==================================================
+APLICACION DESPLEGADA
+==================================================
+
+- https://proyecto-ii-minpol.vercel.app/
+
+==================================================
 CONTENIDO
 ==================================================
 - Proyecto.mzn: modelo MiniZinc (no modificar).
